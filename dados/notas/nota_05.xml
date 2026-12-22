@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NFe xmlns="http://www.portalfiscal.inf.br/nfe">
+  <infNFe>
+    <ide><nNF>101</nNF></ide>
+    <emit><CNPJ>11111111000111</CNPJ><xNome>Nuvem Exemplo Ltda</xNome></emit>
+    <total><ICMSTot><vNF>4500.00</vNF></ICMSTot></total>
+    <compra><xPed>PC-001</xPed></compra>
+  </infNFe>
+</NFe>

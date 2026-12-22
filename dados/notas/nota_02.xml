@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NFe xmlns="http://www.portalfiscal.inf.br/nfe">
+  <infNFe>
+    <ide><nNF>202</nNF></ide>
+    <emit><CNPJ>22222222000122</CNPJ><xNome>Design Fictício SA</xNome></emit>
+    <total><ICMSTot><vNF>1350.00</vNF></ICMSTot></total>
+    <compra><xPed>PC-002</xPed></compra>
+  </infNFe>
+</NFe>
