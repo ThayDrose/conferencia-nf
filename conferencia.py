@@ -3,6 +3,7 @@ import argparse
 import csv
 import re
 import xml.etree.ElementTree as ET
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -18,7 +19,6 @@ def so_digitos(valor):
 
 
 def para_decimal(valor):
-    """Converte texto em Decimal. Devolve None se não der para ler."""
     texto = (valor or "").replace("R$", "").strip()
     if "," in texto:
         texto = texto.replace(".", "").replace(",", ".")
@@ -31,8 +31,7 @@ def para_decimal(valor):
 
 
 def em_reais(valor):
-    texto = f"{valor:,.2f}"
-    return "R$ " + texto.replace(",", "_").replace(".", ",").replace("_", ".")
+    return "R$ " + f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))
 
 
 def ler_csv(caminho):
@@ -52,14 +51,14 @@ def ler_nota(caminho):
 
     emissao = campo(".//n:ide/n:dhEmi") or campo(".//n:ide/n:dEmi")
 
-    pedido_cab = campo(".//n:compra/n:xPed")
     pedidos_itens = {
         el.text.strip()
         for el in raiz.findall(".//n:det/n:prod/n:xPed", namespaces=NS)
         if el.text and el.text.strip()
     }
-    pedido = pedido_cab or (
-        next(iter(pedidos_itens)) if len(pedidos_itens) == 1 else "")
+    # sem pedido no cabeçalho, só vale o dos itens se for um único
+    pedido = campo(".//n:compra/n:xPed") or (
+        min(pedidos_itens) if len(pedidos_itens) == 1 else "")
 
     return {
         "arquivo": caminho.name,
@@ -80,10 +79,10 @@ def ler_nota(caminho):
 
 def conferir_notas(notas, pedidos, contratos, hoje, cnpj_empresa=None,
                    tolerancia=Decimal("0.00")):
-    pedidos_por_numero = {p["pedido"].strip(): p for p in pedidos}
-    contratos_por_cnpj = {}
+    por_numero = {p["pedido"].strip(): p for p in pedidos}
+    por_cnpj = defaultdict(list)
     for c in contratos:
-        contratos_por_cnpj.setdefault(so_digitos(c["cnpj"]), []).append(c)
+        por_cnpj[so_digitos(c["cnpj"])].append(c)
 
     vistas = set()
     resultado = []
@@ -101,13 +100,13 @@ def conferir_notas(notas, pedidos, contratos, hoje, cnpj_empresa=None,
         if cnpj_empresa and nota["cnpj_dest"] != so_digitos(cnpj_empresa):
             problemas.append("CNPJ destinatário divergente")
 
-        id_unico = nota["chave"] or (
+        chave = nota["chave"] or (
             nota["cnpj"], nota["serie"], nota["numero"])
-        if id_unico in vistas:
+        if chave in vistas:
             problemas.append("nota duplicada")
-        vistas.add(id_unico)
+        vistas.add(chave)
 
-        pedido = pedidos_por_numero.get(nota["pedido"])
+        pedido = por_numero.get(nota["pedido"])
         if len(nota["pedidos_itens"]) > 1 and not nota["pedido"]:
             numeros = ", ".join(sorted(nota["pedidos_itens"]))
             problemas.append(f"múltiplos pedidos na nota ({numeros})")
@@ -128,7 +127,7 @@ def conferir_notas(notas, pedidos, contratos, hoje, cnpj_empresa=None,
             (not c.get("inicio")
              or date.fromisoformat(c["inicio"]) <= ref_data)
             and ref_data <= date.fromisoformat(c["fim"])
-            for c in contratos_por_cnpj.get(nota["cnpj"], [])
+            for c in por_cnpj.get(nota["cnpj"], [])
         )
         if not vigente:
             problemas.append("fornecedor sem contrato vigente na emissão")
@@ -139,12 +138,10 @@ def conferir_notas(notas, pedidos, contratos, hoje, cnpj_empresa=None,
 
 
 def contratos_em_alerta(contratos, hoje):
-    alertas = []
-    for contrato in contratos:
-        dias = (date.fromisoformat(contrato["fim"]) - hoje).days
-        if dias <= DIAS_ALERTA:
-            alertas.append((dias, contrato))
-    return sorted(alertas, key=lambda item: item[0])
+    prazos = (((date.fromisoformat(c["fim"]) - hoje).days, c)
+              for c in contratos)
+    return sorted((p for p in prazos if p[0] <= DIAS_ALERTA),
+                  key=lambda p: p[0])
 
 
 def montar_resumo(notas, alertas, hoje):
@@ -175,7 +172,7 @@ def montar_resumo(notas, alertas, hoje):
 
 
 def salvar_relatorio(notas, caminho):
-    """CSV com ; e acentuação que o Excel em português abre direto."""
+    # ; e BOM para o Excel em português abrir direto
     with open(caminho, "w", encoding="utf-8-sig", newline="") as arquivo:
         saida = csv.writer(arquivo, delimiter=";")
         saida.writerow(["Nota", "Fornecedor", "Valor", "Status", "Pendências"])
